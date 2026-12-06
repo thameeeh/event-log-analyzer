@@ -8,11 +8,13 @@ import logging
 
 from datetime import datetime
 from datetime import timedelta
+from contextlib import closing
 from starter import EventLog
 from starter import EventSeverity
 from starter import load_events
 from starter import main
 from starter import event_from_row
+from starter import iter_events
 
 import pytest
 from tests.helpers import make_event
@@ -732,3 +734,40 @@ def test_load_events_recovers_from_extra_fields(
     actual = load_events(file_path, skip_invalid=True)
 
     assert [event.number for event in actual] == [1, 3]
+
+
+def test_iter_events_converts_rows_when_requested(
+        log_with_invalid_row
+        ):
+    file_path = log_with_invalid_row
+
+    with closing(iter_events(file_path)) as events:
+        event = next(events)
+        assert event.number == 1
+
+        with pytest.raises(ValueError, match="Unknown severity: CRITICAL"):
+            next(events)
+
+
+def test_iter_events_closes_file_when_stopped_early(
+        log_with_invalid_row, monkeypatch
+        ):
+    opened_files = []
+    original_open = open
+
+    def track_open(*args, **kwargs):
+        # iter_events manages and closes this file.
+        # pylint: disable-next=consider-using-with
+        file = original_open(*args, **kwargs)
+        opened_files.append(file)
+        return file
+
+    monkeypatch.setattr("starter.open", track_open, raising=False)
+
+    with closing(iter_events(log_with_invalid_row)) as events:
+        event = next(events)
+
+        assert event.number == 1
+        assert not opened_files[0].closed
+
+    assert opened_files[0].closed

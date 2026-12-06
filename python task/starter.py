@@ -9,6 +9,7 @@ from datetime import datetime
 from datetime import timedelta
 from dataclasses import dataclass
 from collections import Counter
+from collections.abc import Iterator
 import csv
 
 
@@ -55,7 +56,8 @@ def read_delimiter(log_file):
     """
     Read the declared delimiter and leave the file positioned at the header.
     Default to a tab when there is no sep= declaration
-    :param log_file: the file from load_events()
+
+    :param log_file: the file from iter_events()
     :return: delimiter
     """
     first_line = log_file.readline().rstrip("\r\n")
@@ -74,6 +76,7 @@ def read_delimiter(log_file):
 def event_from_row(row):
     """
     Build an event from a row with all required fields.
+
     :return: an event object
     """
     severity_name = row["Severity"].upper().strip()
@@ -100,12 +103,13 @@ def event_from_row(row):
     return event
 
 
-def load_events(path: Path, skip_invalid: bool = False) -> list[Event]:
+def iter_events(path: Path, skip_invalid: bool = False) -> Iterator[Event]:
     """
-    This function loads all events from the csv file and returns a list of those object events
-    :param skip_invalid: enabled means we skip malformed rows
+    Read and yield events from the log file one at a time
+
+    :param skip_invalid: if True skip malformed data and log warnings
     :param path: variable for the location of the file
-    :return: a list of event objects
+    :yield: an Event for each valid data row
     """
     with open(path, "r", newline="", encoding="utf-8") as file:
 
@@ -133,8 +137,6 @@ def load_events(path: Path, skip_invalid: bool = False) -> list[Event]:
             missing_names = ", ".join(missing_headers)
             raise ValueError(f"Missing headers: {missing_names}")
 
-        events = []
-
         for row_number, row in enumerate(reader, start=1):
 
             try:
@@ -150,7 +152,8 @@ def load_events(path: Path, skip_invalid: bool = False) -> list[Event]:
                     missing_names = ", ".join(missing_fields)
                     raise ValueError(f"Missing fields: {missing_names}")
 
-                events.append(event_from_row(row))
+                yield event_from_row(row)
+
             except ValueError as error:
                 if not skip_invalid:
                     raise ValueError(
@@ -164,7 +167,10 @@ def load_events(path: Path, skip_invalid: bool = False) -> list[Event]:
                     error,
                 )
 
-    return events
+
+def load_events(path: Path, skip_invalid: bool = False) -> list[Event]:
+    """Load all events into a list"""
+    return list(iter_events(path, skip_invalid=skip_invalid))
 
 
 class EventLog:
@@ -177,6 +183,7 @@ class EventLog:
     def filter_by_severity(self, min_severity: EventSeverity) -> list[Event]:
         """
         This function filters events by the chosen minimum severity
+
         :param min_severity: variable for the minimum severity
         :return: a list of events with severity at or above min_severity
         """
@@ -188,6 +195,7 @@ class EventLog:
     def count_by_object(self) -> dict[str, int]:
         """
         This function counts the number of events by object name
+
         :return: a dictionary containing the object name and the count of events
         """
         object_names = [one_event.object_name for one_event in self._events]
@@ -200,6 +208,7 @@ class EventLog:
         Calculate the durations of completed Bluetooth sessions.
         Consecutive CONNECT events replace the pending start time.
         Only sessions closed by a DISCONNECT are included.
+
         :return: a list of timedelta objects
         """
         duration_list = []
@@ -221,6 +230,7 @@ class EventLog:
     def error_rate(self) -> float:
         """
         Return the fraction of events at ERROR or higher, or 0.0 for an empty log
+
         :return: the fraction of events that are errors
         """
         if not self._events:
@@ -237,6 +247,7 @@ class EventLog:
     def events(self) -> list[Event]:
         """
         This function returns the stored event list
+
         :return: stored event list
         """
         return self._events
@@ -276,7 +287,7 @@ def main() -> None:
     print(len(log.filter_by_severity(EventSeverity.ERROR)))
     print(log.count_by_object())
     print(log.error_rate)
-    print(log.events)
+    #print(log.events)
     print(log.bluetooth_session_durations())
 
 if __name__ == "__main__":
