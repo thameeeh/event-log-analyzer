@@ -10,6 +10,7 @@ from datetime import timedelta
 from dataclasses import dataclass
 from collections import Counter
 from collections.abc import Iterator
+from contextlib import closing
 import csv
 
 
@@ -173,6 +174,16 @@ def load_events(path: Path, skip_invalid: bool = False) -> list[Event]:
     return list(iter_events(path, skip_invalid=skip_invalid))
 
 
+def find_first_error(path: Path, skip_invalid: bool = False) -> Event | None:
+    """Return the first event at ERROR or higher, or None if none is found"""
+    with closing(iter_events(path, skip_invalid=skip_invalid)) as events:
+        for event in events:
+            if event.severity >= EventSeverity.ERROR:
+                return event
+
+    return None
+
+
 class EventLog:
     """
     Filter and summarize a collection of loaded events
@@ -270,14 +281,33 @@ def main() -> None:
         action="store_true",
         help="Skip invalid events and continue loading",
     )
+    parser.add_argument(
+        "--quick-stop",
+        action="store_true",
+        help="Print the first event at ERROR or higher and skip full analysis",
+    )
     args = parser.parse_args()
     file_path = args.file_path
 
     try:
+        if args.quick_stop:
+            first_error = find_first_error(
+                file_path,
+                skip_invalid=args.skip_invalid,
+            )
+
+            if first_error is None:
+                print("No events at ERROR or higher found")
+            else:
+                print("First event at ERROR or higher: ", first_error)
+
+            return
+
         events = load_events(
             file_path,
             skip_invalid=args.skip_invalid
             )
+
     except (ValueError, OSError) as error:
         print(f"Could not load the log: {error}")
         raise SystemExit(1) from error

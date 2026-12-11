@@ -15,6 +15,7 @@ from starter import load_events
 from starter import main
 from starter import event_from_row
 from starter import iter_events
+from starter import find_first_error
 
 import pytest
 from tests.helpers import make_event
@@ -771,3 +772,176 @@ def test_iter_events_closes_file_when_stopped_early(
         assert not opened_files[0].closed
 
     assert opened_files[0].closed
+
+
+def test_find_first_error_stops_at_first_match(tmp_path, valid_log_data):
+    file_path = tmp_path / "test_events.csv"
+    headers, valid_row = valid_log_data
+    rows = []
+
+    for number, severity in [
+        ("1", "Info"),
+        ("2", "Error"),
+        ("3", "Error"),
+        ("4", "Critical"),
+    ]:
+        row = valid_row.copy()
+
+        row[headers.index("Event number")] = number
+        row[headers.index("Severity")] = severity
+
+        rows.append(row)
+
+    write_log(file_path, headers, rows)
+    first_error = find_first_error(file_path)
+
+    assert first_error is not None
+    assert first_error.number == 2
+    assert first_error.severity == EventSeverity.ERROR
+
+
+@pytest.mark.parametrize(
+    "severities",
+    [
+        [],
+        ["Info", "Warning"],
+    ],
+)
+def test_find_first_error_returns_none(tmp_path, valid_log_data, severities):
+    file_path = tmp_path / "test_events.csv"
+    headers, valid_row = valid_log_data
+    rows = []
+
+    for number, severity in enumerate(severities, start=1):
+        row = valid_row.copy()
+        row[headers.index("Event number")] = str(number)
+        row[headers.index("Severity")] = severity
+
+        rows.append(row)
+
+    write_log(file_path, headers, rows)
+    first_error = find_first_error(file_path)
+
+    assert first_error is None
+
+
+@pytest.mark.parametrize(
+    "skip_invalid",
+    [
+        True,
+        False,
+    ],
+)
+def test_find_first_error_handles_invalid_rows(
+        tmp_path, valid_log_data, skip_invalid
+        ):
+    file_path = tmp_path / "test_events.csv"
+    headers, valid_row = valid_log_data
+    rows = []
+
+    for number, severity in [
+        ("1", "Critical"),
+        ("2", "Error"),
+    ]:
+        row = valid_row.copy()
+
+        row[headers.index("Event number")] = number
+        row[headers.index("Severity")] = severity
+
+        rows.append(row)
+
+    write_log(file_path, headers, rows)
+
+    if skip_invalid:
+        first_error = find_first_error(file_path, skip_invalid=skip_invalid)
+
+        assert first_error is not None
+        assert first_error.number == 2
+        assert first_error.severity == EventSeverity.ERROR
+    else:
+        with pytest.raises(ValueError, match="Unknown severity: CRITICAL"):
+            find_first_error(file_path, skip_invalid=skip_invalid)
+
+
+@pytest.mark.parametrize(
+    "severity, expected_message",
+    [
+        ("Error", "First event at ERROR or higher:"),
+        ("Warning", "No events at ERROR or higher found"),
+    ],
+)
+def test_main_quick_stop_reports_result(
+        tmp_path,
+        valid_log_data,
+        monkeypatch,
+        capsys,
+        severity,
+        expected_message,
+        ):
+    file_path = tmp_path / "test_events.csv"
+    headers, valid_row = valid_log_data
+
+    row = valid_row.copy()
+    row[headers.index("Event number")] = "1"
+    row[headers.index("Severity")] = severity
+
+
+    write_log(file_path, headers, [row])
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["starter.py", str(file_path), "--quick-stop"],
+    )
+
+    def fail_if_loaded(*_args, **_kwargs):
+        pytest.fail("Quick-stop must not load the complete event list")
+
+    monkeypatch.setattr("starter.load_events", fail_if_loaded)
+
+    main()
+
+    captured = capsys.readouterr().out
+
+    assert expected_message in captured
+    assert "Loaded " not in captured
+
+    if severity == "Error":
+        assert "Event 1," in captured
+        assert ", ERROR," in captured
+
+
+@pytest.mark.parametrize(
+    "skip_invalid",
+    [
+        False,
+        True,
+    ],
+)
+def test_main_quick_stop_handles_invalid_rows(
+        log_with_invalid_row,
+        monkeypatch,
+        capsys,
+        skip_invalid,
+        ):
+    arguments = ["starter.py", str(log_with_invalid_row), "--quick-stop"]
+
+    monkeypatch.setattr(sys, "argv", arguments)
+
+    if skip_invalid:
+        arguments.append("--skip-invalid")
+        main()
+
+        captured = capsys.readouterr().out
+
+        assert "No events at ERROR or higher found" in captured
+        assert "Loaded " not in captured
+    else:
+        with pytest.raises(SystemExit) as exit_info:
+            main()
+
+        captured = capsys.readouterr().out
+
+        assert exit_info.value.code == 1
+        assert "Could not load the log:" in captured
+        assert "Unknown severity: CRITICAL" in captured
