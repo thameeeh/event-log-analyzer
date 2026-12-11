@@ -36,6 +36,23 @@ Statistics are calculated from the successfully loaded events
 
 File-level problems such as missing headers or an invalid delimiter declaration still stop loading.
 
+## Quick Stop
+
+Use `--quick-stop` to stop the program at the first found ERROR.
+
+```powershell
+python "python task/starter.py" "path/to/your-log.csv" --quick-stop
+python "python task/starter.py" "path/to/your-log.csv" --quick-stop --skip-invalid
+```
+First error means the first event in file order with severity ERROR or higher. Malformed rows
+are handled separately according to the --skip-invalid setting.
+
+The program prints that event and stops processing further rows.
+If no matches found, it processes the whole file and reports that nothing was found.
+
+Quick-stop performs a search only. It does not calculate whole-file statistics,
+including the error rate, event counts or Bluetooth session durations.
+
 ## Input format
 
 The log must contain ALL 11 headers below. They can appear in any order:
@@ -53,6 +70,26 @@ Save the log as UTF-8. The analyzer uses tabs by default.
 An optional first line beginning with sep= can specify a single-character delimiter.
 For example, sep=, tells the analyzer to use commas.
 The header row follows that line.
+
+## Generator loading and memory usage
+
+Function `iter_events()` yields events individually.
+Function `load_events()` collects them into a list for the analyzer.
+
+Callers stopping iteration early should use `contextlib.closing()` to close the generator and its file
+
+| Approach | Events processed | Peak tracked memory |
+|---|---:|---:|
+| Collect events into a list | 2,156,187 | 1,077.92 MiB |
+| Consume events individually and count them | 2,156,187 | 0.96 MiB |
+
+I used `tracemalloc`, starting the tracking before loading and reading the peak after
+processing the entire file. Both approaches processed the same file.
+One retained all event objects in a list, while the other counted events without collecting them.
+
+These are local measurements of tracked Python allocation. The streaming experiment
+retained only the current event and a counter. Normal full analysis still collects a list,
+so this reduction doesn't describe its memory usage.
 
 ## Development
 
