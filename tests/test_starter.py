@@ -21,6 +21,7 @@ import pytest
 from tests.helpers import make_event
 from tests.helpers import write_log
 from tests.helpers import make_bluetooth_events
+from tests.helpers import make_log_rows
 
 
 def test_empty_log_has_zero_error_rate():
@@ -777,20 +778,11 @@ def test_iter_events_closes_file_when_stopped_early(
 def test_find_first_error_stops_at_first_match(tmp_path, valid_log_data):
     file_path = tmp_path / "test_events.csv"
     headers, valid_row = valid_log_data
-    rows = []
-
-    for number, severity in [
-        ("1", "Info"),
-        ("2", "Error"),
-        ("3", "Error"),
-        ("4", "Critical"),
-    ]:
-        row = valid_row.copy()
-
-        row[headers.index("Event number")] = number
-        row[headers.index("Severity")] = severity
-
-        rows.append(row)
+    rows = make_log_rows(
+        headers,
+        valid_row,
+        ["Info", "Error", "Error", "Critical"],
+    )
 
     write_log(file_path, headers, rows)
     first_error = find_first_error(file_path)
@@ -810,14 +802,11 @@ def test_find_first_error_stops_at_first_match(tmp_path, valid_log_data):
 def test_find_first_error_returns_none(tmp_path, valid_log_data, severities):
     file_path = tmp_path / "test_events.csv"
     headers, valid_row = valid_log_data
-    rows = []
-
-    for number, severity in enumerate(severities, start=1):
-        row = valid_row.copy()
-        row[headers.index("Event number")] = str(number)
-        row[headers.index("Severity")] = severity
-
-        rows.append(row)
+    rows = make_log_rows(
+        headers,
+        valid_row,
+        severities,
+    )
 
     write_log(file_path, headers, rows)
     first_error = find_first_error(file_path)
@@ -837,18 +826,11 @@ def test_find_first_error_handles_invalid_rows(
         ):
     file_path = tmp_path / "test_events.csv"
     headers, valid_row = valid_log_data
-    rows = []
-
-    for number, severity in [
-        ("1", "Critical"),
-        ("2", "Error"),
-    ]:
-        row = valid_row.copy()
-
-        row[headers.index("Event number")] = number
-        row[headers.index("Severity")] = severity
-
-        rows.append(row)
+    rows = make_log_rows(
+        headers,
+        valid_row,
+        ["Critical", "Error"],
+    )
 
     write_log(file_path, headers, rows)
 
@@ -870,6 +852,8 @@ def test_find_first_error_handles_invalid_rows(
         ("Warning", "No events at ERROR or higher found"),
     ],
 )
+# Pytest supplies fixtures and parameterized inputs
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def test_main_quick_stop_reports_result(
         tmp_path,
         valid_log_data,

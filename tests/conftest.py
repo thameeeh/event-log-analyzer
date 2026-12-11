@@ -4,6 +4,7 @@ from starter import EventSeverity
 
 from tests.helpers import make_event
 from tests.helpers import write_log
+from tests.helpers import make_log_rows
 
 @pytest.fixture(name="valid_log_data")
 def fixture_valid_log_data():
@@ -44,18 +45,11 @@ def fixture_log_with_invalid_row(tmp_path, valid_log_data):
     file_path = tmp_path / "mixed_events.csv"
     headers, valid_row = valid_log_data
 
-    rows = []
-
-    for number, severity in [
-        ("1", "Info"),
-        ("2", "Critical"),
-        ("3", "Warning"),
-    ]:
-        row = valid_row.copy()
-        row[headers.index("Event number")] = number
-        row[headers.index("Severity")] = severity
-
-        rows.append(row)
+    rows = make_log_rows(
+        headers,
+        valid_row,
+        ["Info", "Critical", "Warning"]
+    )
 
     write_log(file_path, headers, rows)
 

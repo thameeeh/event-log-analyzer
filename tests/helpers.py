@@ -59,3 +59,21 @@ def make_bluetooth_events(actions):
         events.append(event)
 
     return events
+
+
+def make_log_rows(
+        headers,
+        valid_row,
+        severities
+        ):
+    """Create numbered log rows from a template and supplied severities"""
+    rows = []
+    for number, severity in enumerate(severities, start=1):
+
+        row = valid_row.copy()
+        row[headers.index("Event number")] = str(number)
+        row[headers.index("Severity")] = severity
+
+        rows.append(row)
+
+    return rows
